@@ -84,3 +84,39 @@ def test_version():
             .split(" ")[2]
         )
         assert version == app_version
+
+
+def test_shared_objects_consistency():
+    """Check that every shared object the PostgreSQL libraries link against is present.
+
+    The PostgreSQL binaries come from the charmed-postgresql snap, so the linking of their
+    shared objects can't be assumed to be consistent inside the rock.
+    """
+    with open("rockcraft.yaml") as file:
+        rockcraft = yaml.safe_load(file)
+        name = rockcraft["name"]
+
+    # Run ldd on every PostgreSQL shared object and print the missing dependencies,
+    # prefixed with the file that requires them. The trailing `true` keeps the exit code
+    # at 0 when grep doesn't find anything (i.e. when everything is consistent).
+    script = (
+        "for so in /usr/lib/postgresql/*/lib/*.so; do "
+        'ldd "$so" | grep "not found" | sed "s|^|$so: |"; '
+        "done; true"
+    )
+    output = (
+        subprocess
+        .check_output([
+            "docker",
+            "run",
+            "--entrypoint",
+            "/bin/bash",
+            f"{name}:test",
+            "-c",
+            script,
+        ])
+        .decode()
+        .strip()
+    )
+
+    assert not output, f"Missing shared objects:\n{output}"
